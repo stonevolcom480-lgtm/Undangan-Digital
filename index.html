@@ -48,10 +48,12 @@
 .orn.tl{top:-4px;left:-4px;width:50%;max-width:225px;transform-origin:0 0;animation:uwSway 6s ease-in-out infinite}
 .orn.tr{top:-4px;right:-4px;width:50%;max-width:225px;transform:scaleX(-1)}
 .orn.bot{bottom:-2px;left:0;right:0;width:100%;transition:opacity .7s ease}
-.inv-phone.in-play .orn.bot{opacity:0}
-.inv-scroll{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;padding:122px 54px 215px;z-index:5;scrollbar-width:none}
+.inv-phone.opened>.orn.bot,.inv-phone.in-play>.orn.bot{opacity:0}
+.orn.bot.flow{position:relative;bottom:auto;left:auto;right:auto;z-index:2;margin-top:auto;padding-top:16px;opacity:0;transform:translateY(26px);transition:opacity .7s ease,transform .7s cubic-bezier(.2,.8,.2,1)}
+.orn.bot.flow.vis{opacity:1;transform:none}
+.inv-scroll{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;padding:122px 0 84px;display:flex;flex-direction:column;z-index:5;scrollbar-width:none}
 .inv-scroll::-webkit-scrollbar{display:none}
-.panel{width:100%;max-width:100%;text-align:center!important;animation:uwFadeUp .7s ease both;font-family:'Cormorant Garamond',Georgia,serif;font-size:17px;line-height:1.55;color:var(--tx)}
+.panel{width:100%;max-width:100%;padding:0 54px;text-align:center!important;animation:uwFadeUp .7s ease both;font-family:'Cormorant Garamond',Georgia,serif;font-size:17px;line-height:1.55;color:var(--tx)}
 .panel p{margin:8px 0}
 .t-label{font-family:'Cinzel',serif;letter-spacing:4px;font-size:12px;color:var(--pri);text-transform:uppercase;font-weight:700}
 .t-script{font-family:'Great Vibes',cursive;font-weight:400;font-size:clamp(46px,13vw,62px);color:var(--hd);line-height:1.05;text-shadow:0 2px 0 rgba(255,255,255,.7)}
@@ -87,7 +89,7 @@
 .btn-inv.alt{background:linear-gradient(135deg,#3a2216,var(--dark))}
 .btn-inv:disabled{opacity:.7;cursor:wait}
 .notes{text-align:left}
-.notes ol{padding-left:22px}.notes li{margin:6px 0;font-size:16px}
+#uw-root .notes ol{padding-left:24px;list-style:decimal outside!important}.notes li{margin:6px 0;font-size:16px}
 .cd-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .cd-box{background:linear-gradient(160deg,#B83A28,var(--pri2));color:#fff;border-radius:12px;padding:10px 2px 8px;border:1.5px solid var(--gold);box-shadow:0 8px 18px rgba(94,26,16,.3);text-align:center}
 .cd-box b{display:block;font-family:'Cinzel',serif;font-size:24px;line-height:1.1}
@@ -140,7 +142,7 @@
 .lb{position:absolute;inset:0;z-index:120;background:rgba(20,12,8,.9);display:flex;align-items:center;justify-content:center;padding:20px;animation:uwFade .25s}
 .lb img{max-height:85%;border-radius:14px;border:3px solid var(--gold)}
 .lb-x{position:absolute;top:16px;right:16px;width:40px;height:40px;border-radius:50%;border:none;background:var(--pri);color:#fff;display:grid;place-items:center;cursor:pointer}
-@media(max-width:400px){.pillar{width:30px}.inv-scroll,.cover{padding-left:40px;padding-right:40px}.panel{font-size:16px}}
+@media(max-width:400px){.pillar{width:30px}.panel,.cover{padding-left:40px;padding-right:40px}.panel{font-size:16px}}
 /* ---------- INTRO PANORAMA PAPUA ---------- */
 .intro{position:absolute;inset:0;z-index:18;overflow:hidden;background:linear-gradient(180deg,#2A1A12 0%,#7d1f15 36%,#D9783B 68%,#F6C77A 100%);transition:opacity .9s ease}
 .intro.out{opacity:0;pointer-events:none}
@@ -312,12 +314,15 @@ const SUPABASE_ANON_KEY = "sb_publishable_LXG4C4uPqAPqQW1Z9v9YHw_IbPApfgc";
 // =====================================================================
 
 let sb = null;
+const root = document.getElementById('uw-root');
 if (!IS_PREVIEW) {
+  if (!/^https?:\/\//i.test(SUPABASE_URL) || SUPABASE_ANON_KEY === 'ANON_KEY_ANDA') {
+    root.innerHTML = `<div class="boot"><p style="color:#9E2A1E;font-weight:600;text-align:center;padding:20px">Konfigurasi Supabase belum diisi (SUPABASE_URL / SUPABASE_ANON_KEY).</p></div>`;
+    throw new Error('Konfigurasi Supabase belum diisi');
+  }
   const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js/+esm');
   sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 }
-
-const root = document.getElementById('uw-root');
 const TOKEN_KEY = IS_PREVIEW ? 'uswim_pv_token' : 'uswim_wsd_token';
 const S = { settings: null, admin: null, wsd: null, token: null, role: null, page: 'dashboard', inv: null, cache: {}, cd: null, loginTab: 'admin', onModal: null, onCancel: null };
 
@@ -329,7 +334,7 @@ const icons = () => { try { window.lucide && window.lucide.createIcons(); } catc
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id' + Date.now() + Math.random().toString(16).slice(2));
 const nowISO = () => new Date().toISOString();
 const by = (k, asc = true) => (a, b) => { const x = a[k] ?? '', y = b[k] ?? ''; return (x > y ? 1 : x < y ? -1 : 0) * (asc ? 1 : -1); };
-const slugify = s => (String(s || 'tamu').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'tamu') + '-' + Math.random().toString(36).slice(2, 6);
+const slugify = s => (String(s || 'tamu').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'tamu') + '-' + Math.random().toString(36).slice(2, 6).padEnd(4, '0');
 const st = k => (S.settings && S.settings[k]) || '';
 const initial = n => esc((String(n || '?').trim().charAt(0) || '?').toUpperCase());
 const fmt = (iso, opt) => { if (!iso) return '-'; const d = new Date(iso); if (isNaN(d)) return '-'; return new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jayapura', ...opt }).format(d); };
@@ -462,7 +467,7 @@ const API = {
   },
   async tamuBySlug(slug) {
     if (IS_PREVIEW) return MEM.tamu.find(t => t.slug === slug) || null;
-    return chk(await sb.from('tamu').select('id,nama,slug,kategori,wisudawan_id').eq('slug', slug).maybeSingle());
+    return chk(await sb.rpc('tamu_by_slug', { p_slug: slug })) || null;
   },
   async wisudawanPublic(id) {
     if (!id) return null;
@@ -605,7 +610,8 @@ const guestName = () => (S.inv && S.inv.guest && S.inv.guest.nama) || new URLSea
 const divider = `<div class="divider"><i data-lucide="feather"></i></div>`;
 const emptyInv = msg => `<div class="empty-inv"><i data-lucide="feather"></i><span>${esc(msg)}</span></div>`;
 const calUrl = () => {
-  const s = new Date(st('tanggal_acara')); const e = new Date(s.getTime() + 4 * 3600e3);
+  const s = new Date(st('tanggal_acara')); if (isNaN(s.getTime())) return '';
+  const e = new Date(s.getTime() + 4 * 3600e3);
   const f = d => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
   return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent('Wisuda ' + st('nama_kampus'))}&dates=${f(s)}/${f(e)}&location=${encodeURIComponent([st('tempat'), st('alamat')].filter(Boolean).join(', '))}`;
 };
@@ -655,7 +661,7 @@ const PANELS = {
     <p class="t-sub">Atas kehadiran dan doa restunya, kami ucapkan terima kasih.</p>${logoHTML('logo sm')}<div class="ribbon">${esc(st('nama_kampus') || 'Nama Kampus')}</div>
     ${st('sapaan_penutup') ? `<p class="papua-greet">${esc(st('sapaan_penutup'))}</p>` : ''}
     ${so.length ? `<div class="socials">${so.map(([h, i]) => `<a href="${esc(h)}" target="_blank" rel="noopener"><i data-lucide="${i}"></i></a>`).join('')}</div>` : ''}
-    ${divider}<button class="link-login" data-act="go-login"><i data-lucide="log-in"></i>Masuk Panitia / Wisudawan</button>`;
+    ${divider}<button class="link-login" data-act="go-login"><i data-lucide="log-in"></i>Masuk Panitia / Wisudawan</button><small style="display:block;margin-top:10px;font:400 11px Poppins;color:var(--mut);opacity:.85">&copy; 2026 Soesiadhy Palimbu</small>`;
   }
 };
 async function renderInvite() {
@@ -669,7 +675,7 @@ async function renderInvite() {
   } catch (e) { toast(friendly(e), 'err'); }
   const mus = safeUrl(st('musik_url'));
   root.innerHTML = previewBar() + `<div class="inv-stage"><div class="inv-phone">${ORNAMENTS}<div class="orn bot">${SVG_BOTTOM}</div>
-    <main class="inv-scroll" id="invScroll"><section class="panel" id="invPanel"></section></main>
+    <main class="inv-scroll" id="invScroll"><section class="panel" id="invPanel"></section><div class="orn bot flow" id="botFlow">${SVG_BOTTOM}</div></main>
     <nav class="inv-nav" id="invNav">${TABS.map(([k, l, ic]) => `<button data-act="tab" data-k="${k}"><i data-lucide="${ic}"></i><span>${l}</span></button>`).join('')}</nav>
     ${mus ? `<audio id="bgm" src="${esc(mus)}" loop preload="none"></audio>` : ''}<button class="music-btn" id="musicBtn" data-act="music" hidden title="Putar / Jeda Musik"><i data-lucide="music"></i></button>
     <div class="cover" id="cover"><div class="cover-in"><div class="t-label">Undangan</div><h1 class="t-script">Graduation</h1>${logoHTML()}
@@ -695,7 +701,14 @@ function setTab(k) {
   pn.innerHTML = PANELS[k]();
   pn.querySelectorAll(':scope>*,.card>*,.timeline>*,.wishes>*').forEach((el, i) => el.style.setProperty('--d', Math.min(i, 14) * 80 + 'ms'));
   root.querySelectorAll('#invNav button').forEach(b => b.classList.toggle('on', b.dataset.k === k));
-  $('#invScroll').scrollTop = 0;
+  const sc = $('#invScroll'), bf = $('#botFlow');
+  sc.scrollTop = 0;
+  if (bf) {
+    bf.classList.remove('vis');
+    if (S.botObs) S.botObs.disconnect();
+    S.botObs = new IntersectionObserver(es => { if (es[0].isIntersecting) { bf.classList.add('vis'); S.botObs.disconnect(); } }, { root: sc, threshold: .15 });
+    S.botObs.observe(bf);
+  }
   const nav = $('#invNav'), b = $(`#invNav [data-k="${k}"]`);
   if (nav && b) nav.scrollTo({ left: b.offsetLeft - nav.clientWidth / 2 + b.clientWidth / 2, behavior: 'smooth' });
   icons(); startCountdown();
@@ -843,7 +856,7 @@ const A_PAGES = {
       <h3 class="sec-t"><i data-lucide="calendar-days"></i>Waktu &amp; Tempat</h3>
       <div class="grid2"><div class="field"><label>Tanggal &amp; Jam (WIT)</label><input type="datetime-local" name="tanggal_acara" value="${toLocalInput(s.tanggal_acara)}"></div>${f('tempat', 'Tempat')}${f('alamat', 'Alamat')}${f('maps_query', 'Kata Kunci Google Maps', 'text', 'Nama tempat atau koordinat')}</div>
       <div class="field"><label>Teks Undangan</label><textarea name="teks_undangan" rows="3">${esc(s.teks_undangan || '')}</textarea></div>
-      <h3 class="sec-t"><i data-lucide="music"></i>Musik &amp; Penutup</h3><div class="grid2"><div class="field"><label>URL Backsound (.mp3 / .ogg)</label><input name="musik_url" type="url" value="${esc(s.musik_url || '')}" placeholder="https://…/lagu.mp3"><small style="color:var(--muted);font-size:11.5px">Kosongkan untuk irama Tifa bawaan. Otomatis diputar saat undangan dibuka.</small><audio id="musPrev" controls style="width:100%;height:34px;margin-top:6px" ${safeUrl(s.musik_url) ? `src="${esc(safeUrl(s.musik_url))}"` : 'hidden'}></audio></div>${f('sapaan_penutup', 'Sapaan Penutup')}</div>
+      <h3 class="sec-t"><i data-lucide="music"></i>Musik &amp; Penutup</h3><div class="grid2"><div class="field"><label>URL Backsound (.mp3 / .ogg)</label><input name="musik_url" type="url" value="${esc(s.musik_url || '')}" placeholder="https://…/lagu.mp3"><small style="color:var(--mut);font-size:11.5px">Kosongkan untuk irama Tifa bawaan. Otomatis diputar saat undangan dibuka.</small><audio id="musPrev" controls style="width:100%;height:34px;margin-top:6px" ${safeUrl(s.musik_url) ? `src="${esc(safeUrl(s.musik_url))}"` : 'hidden'}></audio></div>${f('sapaan_penutup', 'Sapaan Penutup')}</div>
       <h3 class="sec-t"><i data-lucide="share-2"></i>Kontak &amp; Sosial Media</h3><div class="grid2">${f('whatsapp', 'No. WhatsApp Panitia', 'text', '62812…')}${f('instagram', 'URL Instagram', 'url')}${f('tiktok', 'URL TikTok', 'url')}${f('website', 'URL Website', 'url')}</div>
       <div class="form-foot"><button class="btn primary" type="submit"><i data-lucide="save"></i>Simpan Pengaturan</button></div></form>`;
   },
@@ -941,10 +954,11 @@ const ACTS = {
   'tab': el => setTab(el.dataset.k),
   'open': () => {
     $('#cover').classList.add('open');
+    const ph = $('.inv-phone'); if (ph) ph.classList.add('opened');
     const b = $('#musicBtn'); if (b) { b.hidden = false; setMusic(true); }
     const it = $('#intro');
     if (!it) { $('#invNav').classList.add('show'); return; }
-    const ph = $('.inv-phone'); if (ph) ph.classList.add('in-play');
+    if (ph) ph.classList.add('in-play');
     it.hidden = false; introTimer = setTimeout(endIntro, 4800);
   },
   'skip-intro': () => endIntro(),
