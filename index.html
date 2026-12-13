@@ -422,7 +422,9 @@ if (IS_PREVIEW) {
     ucapan: [{ id: 'u1', tamu_id: 't1', nama: 'Bapak Markus Wonda', kehadiran: 'hadir', jumlah: 2, pesan: 'Selamat wisuda anakku! Bangga sekali, terus melangkah untuk Tanah Papua.', tampil: true, created_at: nowISO() }],
     rundown: [{ id: 'r1', jam: '07.30', kegiatan: 'Registrasi & Prosesi Masuk Wisudawan', keterangan: 'Diiringi tarian & tifa', urutan: 1 }, { id: 'r2', jam: '08.00', kegiatan: 'Sidang Senat Terbuka Wisuda', keterangan: 'Pengukuhan & penyerahan ijazah', urutan: 2 }],
     catatan: [{ id: 'c1', isi: 'Mohon hadir 30 menit sebelum acara dimulai.', urutan: 1 }, { id: 'c2', isi: 'Dress code: busana formal bernuansa motif Papua.', urutan: 2 }],
-    galeri: [{ id: 'g1', judul: 'Wisudawan Fakultas Ekonomi', image_url: ph('Wisudawan Fakultas Ekonomi', '#9E2A1E'), urutan: 1 }, { id: 'g2', judul: 'Kebersamaan Angkatan', image_url: ph('Kebersamaan Angkatan', '#3F5E3A'), urutan: 2 }]
+    galeri: [{ id: 'g1', judul: 'Wisudawan Fakultas Ekonomi', image_url: ph('Wisudawan Fakultas Ekonomi', '#9E2A1E'), urutan: 1 }, { id: 'g2', judul: 'Kebersamaan Angkatan', image_url: ph('Kebersamaan Angkatan', '#3F5E3A'), urutan: 2 }],
+    statistik: { total_kunjungan: 1 },
+    tamu_kunjungan: [{ tamu_id: 't1', jumlah_buka: 1, terakhir_dibuka: nowISO() }]
   };
 }
 const pvId = token => String(token || '').replace('pv-', '');
@@ -481,6 +483,23 @@ const API = {
   async kirimUcapan(row) {
     if (IS_PREVIEW) { MEM.ucapan.push({ id: uid(), created_at: nowISO(), tampil: true, ...row }); return; }
     chk(await sb.from('ucapan').insert({ ...row, tampil: true }));
+  },
+  async catatKunjungan(slug) {
+    const k = 'uswim_v_' + (slug || '_');
+    if (sessionStorage.getItem(k)) return;
+    sessionStorage.setItem(k, '1');
+    if (IS_PREVIEW) {
+      MEM.statistik.total_kunjungan++;
+      const t = slug && MEM.tamu.find(x => x.slug === slug);
+      if (t) { const c = MEM.tamu_kunjungan.find(x => x.tamu_id === t.id); if (c) { c.jumlah_buka++; c.terakhir_dibuka = nowISO(); } else MEM.tamu_kunjungan.push({ tamu_id: t.id, jumlah_buka: 1, terakhir_dibuka: nowISO() }); }
+      return;
+    }
+    try { await sb.rpc('catat_kunjungan', { p_slug: slug || null }); } catch (e) { /* abaikan agar tidak mengganggu tamu */ }
+  },
+  async adminStats() {
+    if (IS_PREVIEW) return { total: MEM.statistik.total_kunjungan, map: Object.fromEntries(MEM.tamu_kunjungan.map(k => [k.tamu_id, k])) };
+    const [s, tk] = await Promise.all([sb.from('statistik').select('total_kunjungan').eq('id', 1).maybeSingle(), sb.from('tamu_kunjungan').select('*')]);
+    return { total: (s.data && s.data.total_kunjungan) || 0, map: Object.fromEntries((tk.data || []).map(k => [k.tamu_id, k])) };
   },
   // ----- Auth Admin (Supabase Auth)
   async loginAdmin(email, password) {
@@ -672,6 +691,7 @@ async function renderInvite() {
     const [rundown, catatan, galeri, ucapan] = await Promise.all([API.list('rundown'), API.list('catatan'), API.list('galeri'), API.ucapanPublik()]);
     Object.assign(S.inv, { rundown, catatan, galeri, ucapan });
     if (slug) { S.inv.guest = await API.tamuBySlug(slug); if (S.inv.guest && S.inv.guest.wisudawan_id) S.inv.host = await API.wisudawanPublic(S.inv.guest.wisudawan_id); }
+    API.catatKunjungan(slug);
   } catch (e) { toast(friendly(e), 'err'); }
   const mus = safeUrl(st('musik_url'));
   root.innerHTML = previewBar() + `<div class="inv-stage"><div class="inv-phone">${ORNAMENTS}<div class="orn bot">${SVG_BOTTOM}</div>
@@ -794,8 +814,10 @@ const countdownBox = () => `<div class="box glass"><h3><i data-lucide="hourglass
 const ucapanItem = (u, acts = '') => `<div class="item glass ${u.tampil === false ? 'muted' : ''}" data-q="${esc((u.nama + ' ' + u.pesan).toLowerCase())}"><div class="thumb init">${initial(u.nama)}</div><div class="info"><b>${esc(u.nama)}</b><div class="mini">${statusBadge(u.kehadiran, u.jumlah)}${u.tampil === false ? ' <span class="badge">Disembunyikan</span>' : ''}</div><p class="msg">${esc(u.pesan)}</p><small>${esc(ago(u.created_at))}</small></div>${acts ? `<div class="acts">${acts}</div>` : ''}</div>`;
 function tamuItem(r, ctx) {
   const u = rsvpOf(r.id, ctx.ucapan), host = ctx.wsdMap ? (ctx.wsdMap[r.wisudawan_id] || 'Panitia') : '';
+  const k = ctx.kunjungan ? ctx.kunjungan[r.id] : null;
+  const kBadge = ctx.kunjungan ? (k && k.jumlah_buka ? `<span class="badge ok">Dibuka ${k.jumlah_buka}× · ${esc(ago(k.terakhir_dibuka))}</span>` : '<span class="badge">Belum dibuka</span>') : '';
   return `<div class="item glass" data-q="${esc((r.nama + ' ' + (r.kategori || '') + ' ' + host + ' ' + (r.no_wa || '')).toLowerCase())}"><div class="thumb init">${initial(r.nama)}</div>
-  <div class="info"><b>${esc(r.nama)}</b><small>${esc([r.kategori || 'Umum', host, r.no_wa].filter(Boolean).join(' · '))}</small><div class="mini">${u ? statusBadge(u.kehadiran, u.jumlah) : '<span class="badge">Belum RSVP</span>'}</div></div>
+  <div class="info"><b>${esc(r.nama)}</b><small>${esc([r.kategori || 'Umum', host, r.no_wa].filter(Boolean).join(' · '))}</small><div class="mini">${u ? statusBadge(u.kehadiran, u.jumlah) : '<span class="badge">Belum RSVP</span>'}${kBadge ? ' ' + kBadge : ''}</div></div>
   <div class="acts"><button class="icon-btn" data-act="view-guest" data-slug="${esc(r.slug)}" title="Lihat undangan"><i data-lucide="eye"></i></button><button class="icon-btn" data-act="copy" data-slug="${esc(r.slug)}" title="Salin link"><i data-lucide="copy"></i></button><button class="icon-btn wa" data-act="wa" data-id="${r.id}" title="Kirim via WhatsApp"><i data-lucide="send"></i></button><button class="icon-btn" data-act="${ctx.edit}" data-id="${r.id}" title="Edit"><i data-lucide="pencil"></i></button><button class="icon-btn danger" data-act="${ctx.del}" data-id="${r.id}" title="Hapus"><i data-lucide="trash-2"></i></button></div></div>`;
 }
 
@@ -843,9 +865,9 @@ function openCrud(key, id) {
 // ---------- HALAMAN ADMIN
 const A_PAGES = {
   async dashboard() {
-    const [tamu, ucapan, wsd] = await Promise.all([API.list('tamu', 'created_at', false), API.list('ucapan', 'created_at', false), API.list('wisudawan', 'nama')]);
+    const [tamu, ucapan, wsd, stK] = await Promise.all([API.list('tamu', 'created_at', false), API.list('ucapan', 'created_at', false), API.list('wisudawan', 'nama'), API.adminStats()]);
     const hadir = ucapan.filter(u => u.kehadiran === 'hadir'), org = hadir.reduce((a, b) => a + (Number(b.jumlah) || 0), 0);
-    return `<div class="stats">${stat('graduation-cap', 'Wisudawan', wsd.length, '#9E2A1E')}${stat('users', 'Total Tamu', tamu.length, '#D9A13B')}${stat('circle-check', 'Konfirmasi Hadir', `${hadir.length} <small>(${org} org)</small>`, '#3F5E3A')}${stat('circle-x', 'Tidak Hadir', ucapan.filter(u => u.kehadiran === 'tidak').length, '#7d1f15')}${stat('message-circle-heart', 'Total Ucapan', ucapan.length, '#2A1A12')}</div>
+    return `<div class="stats">${stat('graduation-cap', 'Wisudawan', wsd.length, '#9E2A1E')}${stat('users', 'Total Tamu', tamu.length, '#D9A13B')}${stat('mouse-pointer-click', 'Total Kunjungan', stK.total, '#6B3D22')}${stat('circle-check', 'Konfirmasi Hadir', `${hadir.length} <small>(${org} org)</small>`, '#3F5E3A')}${stat('circle-x', 'Tidak Hadir', ucapan.filter(u => u.kehadiran === 'tidak').length, '#7d1f15')}${stat('message-circle-heart', 'Total Ucapan', ucapan.length, '#2A1A12')}</div>
     <div class="grid-2">${countdownBox()}<div class="box glass"><h3><i data-lucide="message-circle-heart"></i>Ucapan Terbaru</h3><div class="list">${ucapan.length ? ucapan.slice(0, 5).map(u => ucapanItem(u)).join('') : emptyBox('Belum ada ucapan')}</div></div></div>`;
   },
   async pengaturan() {
@@ -865,11 +887,11 @@ const A_PAGES = {
   catatan: crudPage('catatan'),
   galeri: crudPage('galeri'),
   async tamu() {
-    const [tamu, ucapan, wsd] = await Promise.all([API.list('tamu', 'created_at', false), API.list('ucapan', 'created_at', false), API.list('wisudawan', 'nama')]);
-    Object.assign(S.cache, { tamu, ucapanAll: ucapan, wisudawan: wsd });
+    const [tamu, ucapan, wsd, stK] = await Promise.all([API.list('tamu', 'created_at', false), API.list('ucapan', 'created_at', false), API.list('wisudawan', 'nama'), API.adminStats()]);
+    Object.assign(S.cache, { tamu, ucapanAll: ucapan, wisudawan: wsd, kunjungan: stK.map });
     const wsdMap = Object.fromEntries(wsd.map(w => [w.id, w.nama]));
     return `<div class="toolbar">${searchBar('#list-tamu')}<button class="btn ghost" data-act="export"><i data-lucide="download"></i>Export CSV</button><button class="btn primary" data-act="tamu-add"><i data-lucide="plus"></i>Tambah Tamu</button></div>
-    <div class="list" id="list-tamu">${tamu.length ? tamu.map(r => tamuItem(r, { ucapan, wsdMap, edit: 'tamu-edit', del: 'tamu-del' })).join('') : emptyBox('Belum ada data tamu', 'users')}</div>`;
+    <div class="list" id="list-tamu">${tamu.length ? tamu.map(r => tamuItem(r, { ucapan, wsdMap, kunjungan: stK.map, edit: 'tamu-edit', del: 'tamu-del' })).join('') : emptyBox('Belum ada data tamu', 'users')}</div>`;
   },
   async ucapan() {
     const rows = await API.list('ucapan', 'created_at', false); S.cache.ucapan = rows;
@@ -940,9 +962,9 @@ async function copyText(txt) {
   catch (e) { const ta = document.createElement('textarea'); ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0'; root.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
 }
 function exportCSV() {
-  const t = S.cache.tamu || [], u = S.cache.ucapanAll || [], m = Object.fromEntries((S.cache.wisudawan || []).map(w => [w.id, w.nama]));
-  const rows = [['Nama', 'Kategori', 'Diundang Oleh', 'No WA', 'Link Undangan', 'Status RSVP', 'Jumlah', 'Ucapan']];
-  t.forEach(r => { const x = rsvpOf(r.id, u); rows.push([r.nama, r.kategori || '', m[r.wisudawan_id] || 'Panitia', r.no_wa || '', inviteLink(r.slug), x ? (STATUS[x.kehadiran] || [0, x.kehadiran])[1] : 'Belum RSVP', x ? x.jumlah : '', x ? x.pesan : '']); });
+  const t = S.cache.tamu || [], u = S.cache.ucapanAll || [], km = S.cache.kunjungan || {}, m = Object.fromEntries((S.cache.wisudawan || []).map(w => [w.id, w.nama]));
+  const rows = [['Nama', 'Kategori', 'Diundang Oleh', 'No WA', 'Link Undangan', 'Jumlah Buka', 'Terakhir Dibuka', 'Status RSVP', 'Jumlah', 'Ucapan']];
+  t.forEach(r => { const x = rsvpOf(r.id, u), k = km[r.id]; rows.push([r.nama, r.kategori || '', m[r.wisudawan_id] || 'Panitia', r.no_wa || '', inviteLink(r.slug), k ? k.jumlah_buka : 0, k && k.terakhir_dibuka ? ago(k.terakhir_dibuka) : '', x ? (STATUS[x.kehadiran] || [0, x.kehadiran])[1] : 'Belum RSVP', x ? x.jumlah : '', x ? x.pesan : '']); });
   const csv = rows.map(r => r.map(c => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
   a.download = 'tamu-wisuda-' + (st('singkatan') || 'kampus').toLowerCase() + '.csv'; root.appendChild(a); a.click(); a.remove();
